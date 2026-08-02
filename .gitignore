@@ -1,4 +1,8 @@
 .pytest_cache/
 __pycache__/
 .coverage
+htmlcov/
+*.pyc
+*.pyo
+*.pyd
 .venv/
