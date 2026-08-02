@@ -168,3 +168,69 @@ def test_complete_system_circuit_break(mock_sleep, monkeypatch):
 
     assert mock_sleep.call_count == 2
     repo.record_transaction.assert_called_once_with("tx_1", 100.0, "+1234567890", "FAILED", "NONE")
+
+
+def test_primary_gateway_returns_false_and_retries(monkeypatch):
+    monkeypatch.setenv("PAYMENT_GATEWAY_API_KEY", "VALID_KEY")
+    repo = MagicMock(spec=DatabaseRepository)
+    repo.get_transaction.return_value = None
+    primary_gw = MagicMock(spec=PaymentGatewayClient)
+    primary_gw.process_payment.side_effect = [False, True]
+    backup_gw = MagicMock(spec=PaymentGatewayClient)
+    router = PaymentRouter(repo, primary_gw, backup_gw)
+
+    result = router.execute_transaction("tx_1", 100.0, "+1234567890")
+
+    assert result == "COMPLETED_PRIMARY"
+    assert primary_gw.process_payment.call_count == 2
+    repo.record_transaction.assert_called_once_with("tx_1", 100.0, "+1234567890", "SUCCESS", "PRIMARY")
+    backup_gw.process_payment.assert_not_called()
+
+
+def test_backup_gateway_returns_false_triggers_failure(monkeypatch):
+    monkeypatch.setenv("PAYMENT_GATEWAY_API_KEY", "VALID_KEY")
+    repo = MagicMock(spec=DatabaseRepository)
+    repo.get_transaction.return_value = None
+    primary_gw = MagicMock(spec=PaymentGatewayClient)
+    primary_gw.process_payment.return_value = False
+    backup_gw = MagicMock(spec=PaymentGatewayClient)
+    backup_gw.process_payment.return_value = False
+    router = PaymentRouter(repo, primary_gw, backup_gw)
+
+    with pytest.raises(RuntimeError, match="Payment routing failed across all gateways"):
+        router.execute_transaction("tx_1", 100.0, "+1234567890")
+
+    assert primary_gw.process_payment.call_count == 2
+    assert backup_gw.process_payment.call_count == 1
+    repo.record_transaction.assert_called_once_with("tx_1", 100.0, "+1234567890", "FAILED", "NONE")
+
+
+def test_idempotency_non_success_status_reprocesses(monkeypatch):
+    monkeypatch.setenv("PAYMENT_GATEWAY_API_KEY", "VALID_KEY")
+    repo = MagicMock(spec=DatabaseRepository)
+    repo.get_transaction.return_value = {"status": "FAILED"}
+    primary_gw = MagicMock(spec=PaymentGatewayClient)
+    primary_gw.process_payment.return_value = True
+    backup_gw = MagicMock(spec=PaymentGatewayClient)
+    router = PaymentRouter(repo, primary_gw, backup_gw)
+
+    result = router.execute_transaction("tx_1", 100.0, "+1234567890")
+
+    assert result == "COMPLETED_PRIMARY"
+    primary_gw.process_payment.assert_called_once()
+
+
+def test_valid_e164_phone_number_edge_cases(monkeypatch):
+    monkeypatch.setenv("PAYMENT_GATEWAY_API_KEY", "VALID_KEY")
+    repo = MagicMock(spec=DatabaseRepository)
+    repo.get_transaction.return_value = None
+    primary_gw = MagicMock(spec=PaymentGatewayClient)
+    primary_gw.process_payment.return_value = True
+    backup_gw = MagicMock(spec=PaymentGatewayClient)
+    router = PaymentRouter(repo, primary_gw, backup_gw)
+
+    valid_numbers = ["+12", "+123456789012345"]
+    for num in valid_numbers:
+        result = router.execute_transaction("tx_edge", 50.0, num)
+        assert result == "COMPLETED_PRIMARY"
+

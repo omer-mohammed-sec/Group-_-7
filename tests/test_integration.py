@@ -192,3 +192,24 @@ def test_mock_lie_demonstration(tmp_path, monkeypatch):
     integration_router = PaymentRouter(broken_repo, primary_gw, backup_gw)
     with pytest.raises(sqlite3.OperationalError, match="no such table: tx_history"):
         integration_router.execute_transaction("tx_mock_lie", 100.0, "+1234567890")
+
+
+def test_sqlite_get_nonexistent_transaction(sqlite_repo):
+    result = sqlite_repo.get_transaction("non_existent_tx_id")
+    assert result is None
+
+
+def test_sqlite_database_persistence_across_instances(tmp_path):
+    db_file = str(tmp_path / "persistent_payments.db")
+    repo1 = SQLiteDatabaseRepository(db_file)
+    repo1.record_transaction("tx_persist", 300.0, "+1122334455", "SUCCESS", "PRIMARY")
+
+    repo2 = SQLiteDatabaseRepository(db_file)
+    saved_tx = repo2.get_transaction("tx_persist")
+    assert saved_tx is not None
+    assert saved_tx["tx_id"] == "tx_persist"
+    assert saved_tx["amount"] == 300.0
+    assert saved_tx["recipient"] == "+1122334455"
+    assert saved_tx["status"] == "SUCCESS"
+    assert saved_tx["gateway"] == "PRIMARY"
+
