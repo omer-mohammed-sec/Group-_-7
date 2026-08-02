@@ -58,6 +58,20 @@ def test_invalid_transaction_amount(monkeypatch):
         router.execute_transaction("tx_1", -50.0, "+1234567890")
 
 
+def test_invalid_transaction_id(monkeypatch):
+    monkeypatch.setenv("PAYMENT_GATEWAY_API_KEY", "VALID_KEY")
+    repo = MagicMock(spec=DatabaseRepository)
+    primary_gw = MagicMock(spec=PaymentGatewayClient)
+    backup_gw = MagicMock(spec=PaymentGatewayClient)
+    router = PaymentRouter(repo, primary_gw, backup_gw)
+
+    invalid_ids = ["", "   ", None]
+    for tx_id in invalid_ids:
+        with pytest.raises(ValueError, match="Invalid transaction ID"):
+            router.execute_transaction(tx_id, 100.0, "+1234567890")
+
+
+
 def test_invalid_phone_number_format(monkeypatch):
     monkeypatch.setenv("PAYMENT_GATEWAY_API_KEY", "VALID_KEY")
     repo = MagicMock(spec=DatabaseRepository)
