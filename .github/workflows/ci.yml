@@ -1,13 +1,15 @@
 name: Production Quality Gate
+
 on:
   push:
-    branches: [ main ]
+    branches: [main]
   pull_request:
-    branches: [ main ]
+    branches: [main]
 
 jobs:
   quality-gate:
     runs-on: ubuntu-latest
+
     strategy:
       matrix:
         python-version: ["3.10", "3.11"]
@@ -38,4 +40,4 @@ jobs:
       - name: Stage 3 - Coverage Quality Gate
         env:
           PAYMENT_GATEWAY_API_KEY: ${{ secrets.PAYMENT_GATEWAY_API_KEY || 'PROD_TEST_SECRET_KEY_123' }}
-        run: pytest --cov=payment_router --cov-fail-under=90 tests/
+        run: pytest --cov=payment_router --cov-fail-under=90 tests/s
