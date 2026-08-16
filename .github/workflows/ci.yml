@@ -39,4 +39,4 @@ jobs:
       - name: Stage 3 - Coverage Quality Gate
         env:
           PAYMENT_GATEWAY_API_KEY: ${{ secrets.PAYMENT_GATEWAY_API_KEY || 'PROD_TEST_SECRET_KEY_123' }}
-        run: pytest --cov=payment_router --cov-fail-under=90100 tests/
+        run: pytest --cov=payment_router --cov-fail-under=90000000 tests/
