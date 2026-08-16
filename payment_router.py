@@ -31,10 +31,8 @@ class PaymentGatewayClient:
 
 
 class PaymentRouter:
-    """Core Business Engine under verification.
-
-    Routes transactions through primary and fallback payment gateways with
-    security guardrails, input validation, and idempotency checking.
+    """Routes transactions through primary and fallback payment gateways with
+    security checks, input validation, and idempotency handling.
     """
 
     def __init__(self, repo: DatabaseRepository, primary_gw: PaymentGatewayClient, backup_gw: PaymentGatewayClient):
@@ -74,19 +72,19 @@ class PaymentRouter:
             ValueError: If inputs fail validation rules.
             RuntimeError: If transaction fails across all payment gateways.
         """
-        # Security Guardrail: Requires environment variable in execution environment
+        # Verify API key authorization
         if not self.api_key or self.api_key == "DEBUG_MODE_KEY":
             raise PermissionError("Unauthorized: Production API Key missing or set to insecure default.")
 
-        # Input Validation Rule: Modularized validation for tx_id, amount, and recipient phone format
+        # Validate transaction parameters
         self._validate_inputs(tx_id, amount, recipient)
 
-        # Idempotency Guard
+        # Check idempotency
         existing = self.repo.get_transaction(tx_id)
         if existing and existing.get("status") == "SUCCESS":
             return "ALREADY_PROCESSED"
 
-        # Execution Phase: Primary Gateway with Retry
+        # Attempt primary gateway with retry
         for attempt in range(2):
             try:
                 if self.primary_gw.process_payment(tx_id, amount, recipient):
@@ -95,7 +93,7 @@ class PaymentRouter:
             except Exception:
                 time.sleep(0.1)  # Brief delay before retry
 
-        # Execution Phase: Fallback Gateway
+        # Fallback to backup gateway
         try:
             if self.backup_gw.process_payment(tx_id, amount, recipient):
                 self.repo.record_transaction(tx_id, amount, recipient, "SUCCESS", "BACKUP")
@@ -103,7 +101,7 @@ class PaymentRouter:
         except Exception:
             pass
 
-        # Final Failure Logging
+        # Record failure if all gateways fail
         self.repo.record_transaction(tx_id, amount, recipient, "FAILED", "NONE")
         raise RuntimeError("Payment routing failed across all gateways")
 

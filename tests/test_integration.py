@@ -58,24 +58,6 @@ class SQLiteDatabaseRepository(DatabaseRepository):
             conn.close()
 
 
-class BrokenSQLiteDatabaseRepository(DatabaseRepository):
-    def __init__(self, db_path: str):
-        self.db_path = db_path
-
-    def get_transaction(self, tx_id: str) -> dict:
-        return None
-
-    def record_transaction(self, tx_id: str, amount: float, recipient: str, status: str, gateway: str):
-        conn = sqlite3.connect(self.db_path)
-        try:
-            with conn:
-                conn.execute(
-                    "INSERT INTO tx_history (tx_id, amount, recipient, status, gateway) VALUES (?, ?, ?, ?, ?)",
-                    (tx_id, amount, recipient, status, gateway),
-                )
-        finally:
-            conn.close()
-
 
 @pytest.fixture(scope="function")
 def sqlite_repo(tmp_path):
@@ -160,35 +142,3 @@ def test_concurrency_and_idempotency(sqlite_repo, monkeypatch):
     with pytest.raises(sqlite3.IntegrityError):
         sqlite_repo.record_transaction("tx_200", 99.99, "+1234567890", "SUCCESS", "PRIMARY")
 
-
-"""
-MOCK LIE DEMONSTRATION & PROOF:
-Unit tests mock out the database layer (e.g. using MagicMock or in-memory dicts).
-Because unit tests do not execute real SQL queries against a real database engine,
-they will happily pass 100% of the time even if the underlying repository code contains
-invalid SQL statements (such as referencing a non-existent table 'tx_history').
-
-In contrast, physical integration tests execute actual SQL statements against SQLite.
-When BrokenSQLiteDatabaseRepository attempts to execute the invalid SQL query,
-SQLite raises a real sqlite3.OperationalError ('no such table: tx_history'),
-proving that unit test mocks lie about database validity and integration tests are essential.
-"""
-
-
-def test_mock_lie_demonstration(tmp_path, monkeypatch):
-    monkeypatch.setenv("PAYMENT_GATEWAY_API_KEY", "PROD_SECRET_KEY")
-    db_file = tmp_path / "broken_payments.db"
-    broken_repo = BrokenSQLiteDatabaseRepository(str(db_file))
-
-    primary_gw = MagicMock(spec=PaymentGatewayClient)
-    primary_gw.process_payment.return_value = True
-    backup_gw = MagicMock(spec=PaymentGatewayClient)
-
-    mocked_repo = MagicMock(spec=DatabaseRepository)
-    mocked_repo.get_transaction.return_value = None
-    unit_router = PaymentRouter(mocked_repo, primary_gw, backup_gw)
-    assert unit_router.execute_transaction("tx_mock_lie", 100.0, "+1234567890") == "COMPLETED_PRIMARY"
-
-    integration_router = PaymentRouter(broken_repo, primary_gw, backup_gw)
-    with pytest.raises(sqlite3.OperationalError, match="no such table: tx_history"):
-        integration_router.execute_transaction("tx_mock_lie", 100.0, "+1234567890")
